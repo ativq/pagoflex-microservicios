@@ -1,0 +1,133 @@
+# ============================================================
+# docker-compose.yml para pagoflex-microservicios
+# ============================================================
+# Permite levantar todo el backend (MySQL + Eureka + Gateway + 3 Microservicios)
+# con un solo comando:  docker compose up --build -d
+# ============================================================
+
+services:
+
+  # 1. Base de Datos MySQL
+  mysql:
+    image: mysql:8.4
+    container_name: mysql-pagoflex
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+    volumes:
+      - mysql-pagoflex-data:/var/lib/mysql
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    ports:
+      - "3306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - pagoflex-net
+
+  # 2. Servidor Eureka
+  eureka-server:
+    build:
+      context: .
+      dockerfile: ./eureka-server/Dockerfile
+    container_name: eureka-server
+    ports:
+      - "8761:8761"
+    restart: on-failure
+    networks:
+      - pagoflex-net
+
+  # 3. API Gateway
+  api-gateway:
+    build:
+      context: .
+      dockerfile: ./api-gateway/Dockerfile
+    container_name: api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      EUREKA_HOST: eureka-server
+    depends_on:
+      eureka-server:
+        condition: service_started
+    restart: on-failure
+    networks:
+      - pagoflex-net
+
+  # 4. Microservicio Usuarios
+  usuario-service:
+    build:
+      context: .
+      dockerfile: ./usuario-service/Dockerfile
+    container_name: usuario-service
+    ports:
+      - "8081:8081"
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASS: rootpass
+      EUREKA_HOST: eureka-server
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+    restart: on-failure
+    networks:
+      - pagoflex-net
+
+  # 5. Microservicio Compromisos
+  compromiso-service:
+    build:
+      context: .
+      dockerfile: ./compromiso-service/Dockerfile
+    container_name: compromiso-service
+    ports:
+      - "8082:8082"
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASS: rootpass
+      EUREKA_HOST: eureka-server
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+    restart: on-failure
+    networks:
+      - pagoflex-net
+
+  # 6. Microservicio Pagos
+  pago-service:
+    build:
+      context: .
+      dockerfile: ./pago-service/Dockerfile
+    container_name: pago-service
+    ports:
+      - "8083:8083"
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASS: rootpass
+      EUREKA_HOST: eureka-server
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+    restart: on-failure
+    networks:
+      - pagoflex-net
+
+networks:
+  pagoflex-net:
+    driver: bridge
+
+volumes:
+  mysql-pagoflex-data:
